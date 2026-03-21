@@ -11,6 +11,8 @@
     <string name="class_prefix">Trieda (Class): </string>
     <string name="status_prefix">Status: </string>
     <string name="instructions_text">Fill info above, then TAP CARD to save to database.</string>
+    <string name="seller_username_label">Vaše meno (Seller Username)</string>
+
 
     <!-- Checking Mode UI -->
     <string name="checking_mode_title">Kontrola lístkov (Checking Mode)</string>

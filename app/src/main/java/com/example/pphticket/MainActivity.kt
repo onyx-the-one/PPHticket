@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -74,7 +75,6 @@ data class Ticket(
 class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
     private var nfcAdapter: NfcAdapter? = null
-    private val currentUser = "StaffMember1"
 
     private var isCheckingMode by mutableStateOf(false)
     private var scannedCardStatus by mutableStateOf("")
@@ -202,9 +202,33 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
     @Composable
     fun SalesModeScreen(classOptions: Array<String>) {
+        val context = LocalContext.current
+        val sharedPrefs = context.getSharedPreferences("TicketingPrefs", MODE_PRIVATE)
+
+        // Load the saved username when the screen opens (defaults to empty if none exists)
+        var sellerUsername by remember {
+            mutableStateOf(sharedPrefs.getString("saved_username", "") ?: "")
+        }
+
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Text(text = stringResource(id = R.string.sales_mode_title), style = MaterialTheme.typography.headlineMedium)
+
             Spacer(modifier = Modifier.height(16.dp))
+
+            // --- NEW: Seller Username Input ---
+            OutlinedTextField(
+                value = sellerUsername,
+                onValueChange = { newValue ->
+                    sellerUsername = newValue
+                    // Instantly save it to the phone's local storage so it persists forever
+                    sharedPrefs.edit().putString("saved_username", newValue).apply()
+                },
+                label = { Text(stringResource(id = R.string.seller_username_label)) },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             OutlinedTextField(
                 value = studentName,
                 onValueChange = { studentName = it },
@@ -237,6 +261,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             Text(text = stringResource(id = R.string.instructions_text))
         }
     }
+
 
     @Composable
     fun CheckingModeScreen() {
@@ -308,13 +333,16 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
     @Composable
     fun StatisticsScreen() {
-        // State variables to hold the live data
+        // --- 1. Load the active username from SharedPreferences here too ---
+        val context = LocalContext.current
+        val sharedPrefs = context.getSharedPreferences("TicketingPrefs", MODE_PRIVATE)
+        val activeUsername = sharedPrefs.getString("saved_username", "UnknownSeller") ?: "UnknownSeller"
+
         var totalSold by remember { mutableStateOf(0) }
         var currentlyInside by remember { mutableStateOf(0) }
         var mySales by remember { mutableStateOf(0) }
         var isLoading by remember { mutableStateOf(true) }
 
-        // DisposableEffect runs when the screen opens, and cleans up when it closes
         DisposableEffect(Unit) {
             val listener = db.collection("tickets").addSnapshotListener { snapshot, error ->
                 if (error != null) {
@@ -323,23 +351,20 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 }
 
                 if (snapshot != null) {
-                    // Reset counters for the recalculation
                     var tempTotal = 0
                     var tempInside = 0
                     var tempMySales = 0
 
-                    // Loop through every single ticket currently in the database
                     for (document in snapshot.documents) {
                         val ticket = document.toObject(Ticket::class.java)
                         if (ticket != null) {
-                            tempTotal++ // Total tickets sold
+                            tempTotal++
 
-                            // Gamification: Did the current user sell this?
-                            if (ticket.sellerUsername == currentUser) {
+                            // --- 2. Compare against the dynamically loaded username! ---
+                            if (ticket.sellerUsername == activeUsername) {
                                 tempMySales++
                             }
 
-                            // Math: Are they currently inside?
                             val entries = ticket.entryTimestamps.size
                             val exits = ticket.exitTimestamps.size
                             if (entries > exits) {
@@ -348,7 +373,6 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                         }
                     }
 
-                    // Push calculated totals to the UI
                     totalSold = tempTotal
                     currentlyInside = tempInside
                     mySales = tempMySales
@@ -356,11 +380,13 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 }
             }
 
-            // This block fires when the user navigates away from the Stats tab
             onDispose {
-                listener.remove() // Stop listening to save battery and data
+                listener.remove()
             }
         }
+
+        // ... Keep the rest of your StatisticsScreen UI exactly the same ...
+
 
         // --- UI LAYOUT ---
         Column(
@@ -501,10 +527,21 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             } else {
                 if (studentName.isNotBlank()) {
                     scannedCardStatus = getString(R.string.status_saving, hexString)
+
+                    // Grab the saved username at the exact moment of the scan
+                    val sharedPrefs = this@MainActivity.getSharedPreferences("TicketingPrefs",
+                        MODE_PRIVATE
+                    )
+                    val activeSeller = sharedPrefs.getString("saved_username", "UnknownSeller") ?: "UnknownSeller"
+
                     val newTicket = Ticket(
-                        uid = hexString, studentName = studentName, studentClass = selectedClass,
-                        sellerUsername = currentUser, entryTimestamps = emptyList(),
-                        exitTimestamps = emptyList(), isValidated = false
+                        uid = hexString,
+                        studentName = studentName,
+                        studentClass = selectedClass,
+                        sellerUsername = activeSeller, // Uses the dynamic seller now!
+                        entryTimestamps = emptyList(),
+                        exitTimestamps = emptyList(),
+                        isValidated = false
                     )
                     db.collection("tickets").document(hexString).set(newTicket)
                         .addOnSuccessListener {
