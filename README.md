@@ -2,7 +2,7 @@
 
 An Android application built with Kotlin and Jetpack Compose for managing school ball tickets using Mifare NFC cards and real-time cloud synchronization.
 
-##Important Setup Instructions (Will not build out of the box)
+## Important Setup Instructions (Will not build out of the box)
 
 For security reasons, the Firebase configuration file (`google-services.json`) has been excluded from this repository. If you clone this project, **it will crash on build** until you connect it to your own Firebase project.
 
@@ -28,6 +28,9 @@ For security reasons, the Firebase configuration file (`google-services.json`) h
 - Jetpack Compose (Modern UI)
 - Firebase Cloud Firestore (Real-time NoSQL Database)
 - Native Android NFC hardware API
+
+## Language
+The app is currently built to be primarily used by speakers of the Slovak language, as that is the language at the school this was built for. However I am working on making a completely English and French version. For other languages, contact me if you speak them and are willing to translate the app. Thank you for your understanding!
 
 ### App Demo
 *(Watch the NFC scanning in action!)*
