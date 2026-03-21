@@ -54,4 +54,16 @@
     <string name="status_currently_outside">Stav: Vonku (Outside)</string>
     <string name="status_currently_inside">Stav: Dnu (Inside)</string>
 
+    <!-- Navigation -->
+    <string name="nav_scanner">Scanner</string>
+    <string name="nav_statistics">Štatistiky (Stats)</string>
+
+    <!-- Statistics Dashboard -->
+    <string name="stats_title">Štatistiky Plesu (Dashboard)</string>
+    <string name="stats_total_sold">Celkovo predaných lístkov: %1$d</string>
+    <string name="stats_arrived">Prítomní hostia: %1$d</string>
+    <string name="stats_expected">Ešte sa očakáva: %1$d</string>
+    <string name="stats_my_sales">Moje predané lístky: %1$d</string>
+
+
 </resources>

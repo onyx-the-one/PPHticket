@@ -6,41 +6,57 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.google.firebase.firestore.FirebaseFirestore
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.background
-import androidx.compose.runtime.Composable
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
 import com.google.firebase.firestore.FieldValue
-import androidx.compose.foundation.layout.Row
-import androidx.compose.runtime.LaunchedEffect
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import androidx.compose.runtime.remember
-import androidx.compose.foundation.layout.width
 
 
 // 1. Data Class
@@ -79,6 +95,12 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
         scannedCardStatus = getString(R.string.status_ready)
 
         setContent {
+            val navController = rememberNavController()
+
+            // 1. We move the BackStack tracker up here so the Surface can see it!
+            val navBackStackEntry by navController.currentBackStackEntryAsState()
+            val currentRoute = navBackStackEntry?.destination?.route
+
             val classOptions = stringArrayResource(id = R.array.school_classes)
             if (selectedClass.isEmpty() && classOptions.isNotEmpty()) {
                 selectedClass = classOptions[0]
@@ -87,39 +109,68 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             MaterialTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = if (isCheckingMode) checkScreenColor else MaterialTheme.colorScheme.background
+                    // 2. The Surface now actively listens to currentRoute AND checkScreenColor!
+                    color = if (isCheckingMode && currentRoute == "scanner") checkScreenColor else MaterialTheme.colorScheme.background
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-
-                        LiveDigitalClock()
-
-                        Button(
-                            onClick = {
-                                isCheckingMode = !isCheckingMode
-                                scannedCardStatus = getString(R.string.status_ready)
-                                checkScreenColor = Color.White
-                                activeTicketId = null
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                if (isCheckingMode) stringResource(id = R.string.button_switch_to_sales)
-                                else stringResource(id = R.string.button_switch_to_checking)
-                            )
+                    Scaffold(
+                        containerColor = Color.Transparent,
+                        bottomBar = {
+                            NavigationBar(containerColor = Color(0xFFE0E0E0)) {
+                                // 3. The bottom bar uses the exact same currentRoute variable
+                                NavigationBarItem(
+                                    icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Scanner") },
+                                    label = { Text(stringResource(R.string.nav_scanner)) },
+                                    selected = currentRoute == "scanner",
+                                    onClick = { navController.navigate("scanner") }
+                                )
+                                NavigationBarItem(
+                                    icon = { Icon(Icons.Filled.Info, contentDescription = "Stats") },
+                                    label = { Text(stringResource(R.string.nav_statistics)) },
+                                    selected = currentRoute == "stats",
+                                    onClick = { navController.navigate("stats") }
+                                )
+                            }
                         }
+                    ) { innerPadding ->
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        // 3. NavHost applies the exact padding automatically
+                        NavHost(
+                            navController = navController,
+                            startDestination = "scanner",
+                            modifier = Modifier.padding(innerPadding).fillMaxSize()
+                        ) {
 
-                        if (isCheckingMode) {
-                            CheckingModeScreen()
-                        } else {
-                            SalesModeScreen(classOptions)
+                            composable("scanner") {
+                                // No more Surface here! Just a simple Column.
+                                Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                                    LiveDigitalClock()
+                                    Button(
+                                        onClick = {
+                                            isCheckingMode = !isCheckingMode
+                                            scannedCardStatus = getString(R.string.status_ready)
+                                            checkScreenColor = Color.White
+                                            activeTicketId = null
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(if (isCheckingMode) stringResource(id = R.string.button_switch_to_sales) else stringResource(id = R.string.button_switch_to_checking))
+                                    }
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    if (isCheckingMode) CheckingModeScreen() else SalesModeScreen(classOptions)
+                                }
+                            }
+
+                            composable("stats") {
+                                StatisticsScreen()
+                            }
                         }
                     }
                 }
             }
         }
+
     }
+
 
     // 3. UI Functions
     @Composable
@@ -151,7 +202,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
     @Composable
     fun SalesModeScreen(classOptions: Array<String>) {
-        Column {
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Text(text = stringResource(id = R.string.sales_mode_title), style = MaterialTheme.typography.headlineMedium)
             Spacer(modifier = Modifier.height(16.dp))
             OutlinedTextField(
@@ -189,38 +240,44 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
     @Composable
     fun CheckingModeScreen() {
-        Column(
-            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth().padding(16.dp)
-        ) {
-            Text(text = stringResource(id = R.string.checking_mode_title), style = MaterialTheme.typography.headlineMedium)
-            Spacer(modifier = Modifier.height(32.dp))
+        Column(modifier = Modifier.fillMaxSize()) {
 
-            if (activeTicketId != null && isCurrentlyInside) {
-                Surface(
-                    color = Color.Yellow,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
-                ) {
-                    Text(
-                        text = stringResource(id = R.string.warning_already_inside),
-                        color = Color.Black,
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(16.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
+            // 1. SCROLLABLE MIDDLE SECTION
+            Column(
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .weight(1f) // This forces the text to take all space EXCEPT the buttons
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()) // Only the text scrolls!
+            ) {
+                Text(text = stringResource(id = R.string.checking_mode_title), style = MaterialTheme.typography.headlineMedium)
+                Spacer(modifier = Modifier.height(32.dp))
+
+                if (activeTicketId != null && isCurrentlyInside) {
+                    Surface(
+                        color = Color.Yellow,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.warning_already_inside),
+                            color = Color.Black,
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(16.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
                 }
+
+                Text(
+                    text = scannedCardStatus,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = if (checkScreenColor == Color.White) Color.Black else Color.White
+                )
             }
 
-            Text(
-                text = scannedCardStatus,
-                style = MaterialTheme.typography.headlineSmall,
-                color = if (checkScreenColor == Color.White) Color.Black else Color.White
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
-
+            // 2. PINNED BOTTOM BUTTONS (Outside the scroll area)
             if (activeTicketId != null) {
-                Row(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
                     Button(
                         onClick = { logTimestamp(activeTicketId!!, "entryTimestamps") },
                         modifier = Modifier.weight(1f),
@@ -240,10 +297,142 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                     }
                 }
             } else {
-                Text(text = stringResource(id = R.string.checking_instructions_text))
+                Text(
+                    text = stringResource(id = R.string.checking_instructions_text),
+                    modifier = Modifier.padding(top = 16.dp)
+                )
             }
         }
     }
+
+
+    @Composable
+    fun StatisticsScreen() {
+        // State variables to hold the live data
+        var totalSold by remember { mutableStateOf(0) }
+        var currentlyInside by remember { mutableStateOf(0) }
+        var mySales by remember { mutableStateOf(0) }
+        var isLoading by remember { mutableStateOf(true) }
+
+        // DisposableEffect runs when the screen opens, and cleans up when it closes
+        DisposableEffect(Unit) {
+            val listener = db.collection("tickets").addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w("STATS", "Listen failed.", error)
+                    return@addSnapshotListener
+                }
+
+                if (snapshot != null) {
+                    // Reset counters for the recalculation
+                    var tempTotal = 0
+                    var tempInside = 0
+                    var tempMySales = 0
+
+                    // Loop through every single ticket currently in the database
+                    for (document in snapshot.documents) {
+                        val ticket = document.toObject(Ticket::class.java)
+                        if (ticket != null) {
+                            tempTotal++ // Total tickets sold
+
+                            // Gamification: Did the current user sell this?
+                            if (ticket.sellerUsername == currentUser) {
+                                tempMySales++
+                            }
+
+                            // Math: Are they currently inside?
+                            val entries = ticket.entryTimestamps.size
+                            val exits = ticket.exitTimestamps.size
+                            if (entries > exits) {
+                                tempInside++
+                            }
+                        }
+                    }
+
+                    // Push calculated totals to the UI
+                    totalSold = tempTotal
+                    currentlyInside = tempInside
+                    mySales = tempMySales
+                    isLoading = false
+                }
+            }
+
+            // This block fires when the user navigates away from the Stats tab
+            onDispose {
+                listener.remove() // Stop listening to save battery and data
+            }
+        }
+
+        // --- UI LAYOUT ---
+        Column(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = stringResource(id = R.string.stats_title),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(32.dp))
+
+            if (isLoading) {
+                Text("Načítavam dáta (Loading...)", style = MaterialTheme.typography.titleMedium)
+            } else {
+                // Calculate how many people we are still waiting for
+                val expected = totalSold - currentlyInside
+
+                // 1. Total Sold Card
+                StatCard(
+                    title = "Celkovo predaných lístkov",
+                    value = totalSold.toString(),
+                    color = Color(0xFF2196F3) // Blue
+                )
+
+                // 2. Currently Inside Card
+                StatCard(
+                    title = "Prítomní hostia dnu",
+                    value = currentlyInside.toString(),
+                    color = Color(0xFF4CAF50) // Green
+                )
+
+                // 3. Yet to Arrive Card
+                StatCard(
+                    title = "Ešte sa očakáva",
+                    value = expected.toString(),
+                    color = Color(0xFFFF9800) // Orange
+                )
+
+                Spacer(modifier = Modifier.height(32.dp))
+
+                // Gamification Leaderboard snippet
+                Text(
+                    text = "Moje predané lístky: $mySales",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color(0xFFFFC107), // Gold
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+
+    // A reusable UI widget to make the stats look like nice, colorful cards
+    @Composable
+    fun StatCard(title: String, value: String, color: Color) {
+        Surface(
+            color = color.copy(alpha = 0.2f), // Light translucent background
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(24.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(text = title, style = MaterialTheme.typography.titleMedium)
+                Text(text = value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = color)
+            }
+        }
+    }
+
 
     // 4. Logic Functions
     private fun logTimestamp(ticketId: String, arrayField: String) {
