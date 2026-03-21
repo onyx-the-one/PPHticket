@@ -32,9 +32,7 @@ For security reasons, the Firebase configuration file (`google-services.json`) h
 ### App Demo
 *(Watch the NFC scanning in action!)*
 
-<video width="300" controls autoplay loop muted>
-  <source src="https://github.com/user-attachments/assets/3b4979d2-c679-44ac-8467-ba5098554802" type="image/gif">
-</video>
+<img src="https://github.com/user-attachments/assets/3b4979d2-c679-44ac-8467-ba5098554802" width="300" alt="App Demo GIF">
 
 ### Download
 [Download the v1.0.1 Release APK](https://github.com/onyx-the-one/PPHticket/releases/download/v1.0.1/PPH-Ticketing-v1.0.apk)!
