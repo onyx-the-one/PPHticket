@@ -38,5 +38,6 @@ The app is currently built to be primarily used by speakers of the Slovak langua
 <img src="https://github.com/user-attachments/assets/3b4979d2-c679-44ac-8467-ba5098554802" width="300" alt="App Demo GIF">
 
 ### Download
-[Download the v1.0.1 Release APK](https://github.com/onyx-the-one/PPHticket/releases/v1.0.1/pphticket-release-v1.0.1.apk)!
+[Download the v1.0.1 Release APK!](https://raw.githubusercontent.com/onyx-the-one/PPHticket/main/releases/v1.0.1/pphticket-release-v1.0.1.apk)
+
 
