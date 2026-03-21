@@ -1,0 +1,57 @@
+<resources>
+    <!-- General App Text -->
+    <string name="app_name">PPHticket</string>
+    <string name="ball_name">Ples pod hviezdami</string>
+    <string name="button_switch_to_sales">Switch to Sales Mode</string>
+    <string name="button_switch_to_checking">Switch to Checking Mode</string>
+
+    <!-- Sales Mode UI -->
+    <string name="sales_mode_title">Predaj lístkov (Sales Mode)</string>
+    <string name="full_name_label">Meno a priezvisko (Full Name)</string>
+    <string name="class_prefix">Trieda (Class): </string>
+    <string name="status_prefix">Status: </string>
+    <string name="instructions_text">Fill info above, then TAP CARD to save to database.</string>
+
+    <!-- Checking Mode UI -->
+    <string name="checking_mode_title">Kontrola lístkov (Checking Mode)</string>
+    <string name="checking_instructions_text">Tap a card to verify entry.</string>
+
+    <!-- Dynamic Status Messages (Sales) -->
+    <string name="status_ready">Ready to scan...</string>
+    <string name="status_saving">Saving %1$s to cloud...</string>
+    <string name="status_success">Saved successfully! (%1$s)</string>
+    <string name="status_error_saving">Error saving: %1$s</string>
+    <string name="status_error_name">Please enter a name first! (%1$s)</string>
+
+    <!-- Dynamic Status Messages (Checking) -->
+    <string name="status_checking_db">Checking database for %1$s...</string>
+    <string name="status_entry_denied">Zamietnuté!\nTicket not found.</string>
+    <string name="status_db_error">Error connecting: %1$s</string>
+    <!-- Updated Dynamic Status Messages -->
+    <string name="status_entry_allowed">Vstup povolený!\n%1$s\nTrieda: %2$s</string>
+    <string name="status_action_saved">Action saved: %1$s</string>
+
+    <!-- School Classes Array -->
+    <string-array name="school_classes">
+        <item>1A</item><item>2A</item><item>3A</item><item>4A</item>
+        <item>1B</item><item>2B</item><item>3B</item><item>4B</item>
+        <item>1AA</item><item>2AA</item><item>3AA</item><item>4AA</item><item>5AA</item>
+        <item>1AF</item><item>2AF</item><item>3AF</item><item>4AF</item><item>5AF</item>
+        <item>1BF</item><item>2BF</item><item>3BF</item><item>4BF</item><item>5BF</item>
+        <item>priA</item><item>sekA</item><item>terA</item><item>kvaA</item>
+        <item>kviA</item><item>sexA</item><item>sepA</item><item>oktA</item>
+        <item>priB</item><item>sekB</item><item>terB</item><item>kvaB</item>
+        <item>kviB</item><item>sexB</item><item>sepB</item><item>oktB</item>
+        <item>X</item>
+    </string-array>
+
+    <!-- Buttons and Actions -->
+    <string name="button_mark_entry">Označiť vstup (Mark Entry)</string>
+    <string name="button_mark_exit">Označiť odchod (Mark Exit)</string>
+
+    <!-- Inside/Outside Status Warnings -->
+    <string name="warning_already_inside">POZOR: Tento lístok je už dnu! (Already Inside)</string>
+    <string name="status_currently_outside">Stav: Vonku (Outside)</string>
+    <string name="status_currently_inside">Stav: Dnu (Inside)</string>
+
+</resources>
