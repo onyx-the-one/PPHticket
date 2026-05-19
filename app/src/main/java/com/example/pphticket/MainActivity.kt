@@ -58,6 +58,14 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 
 
 // 1. Data Class
@@ -86,6 +94,9 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     private var checkScreenColor by mutableStateOf(Color.White)
     private var activeTicketId by mutableStateOf<String?>(null)
     private var isCurrentlyInside by mutableStateOf(false)
+
+    private var showSoldTicketDialog by mutableStateOf(false)
+    private var lastSoldUid by mutableStateOf("")
 
     private val db = FirebaseFirestore.getInstance()
 
@@ -157,6 +168,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                                     }
                                     Spacer(modifier = Modifier.height(16.dp))
                                     if (isCheckingMode) CheckingModeScreen() else SalesModeScreen(classOptions)
+                                    SoldTicketDialog()
                                 }
                             }
 
@@ -197,6 +209,62 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.padding(8.dp)
             )
+        }
+    }
+
+    @Composable
+    fun DataMatrixImage(content: String, sizeDp: Int = 300) {
+        val bitmap = remember(content) {
+            try {
+                val matrix = MultiFormatWriter().encode(
+                    content, BarcodeFormat.DATA_MATRIX, sizeDp, sizeDp
+                )
+                Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888).apply {
+                    for (x in 0 until matrix.width) {
+                        for (y in 0 until matrix.height) {
+                            setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                        }
+                    }
+                }
+            } catch (e: Exception) { null }
+        }
+
+        bitmap?.let {
+            Image(
+                bitmap = it.asImageBitmap(),
+                contentDescription = "Backup ticket code",
+                modifier = Modifier.size(sizeDp.dp)
+            )
+        } ?: Text("Error generating code")
+    }
+
+    @Composable
+    fun SoldTicketDialog() {
+        if (showSoldTicketDialog && lastSoldUid.isNotEmpty()) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { showSoldTicketDialog = false }
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.background,
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+                    ) {
+                        Text("Ticket Sold!", style = MaterialTheme.typography.headlineSmall)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        DataMatrixImage(lastSoldUid, sizeDp = 280)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Have the student screenshot this code")
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(onClick = { showSoldTicketDialog = false }) {
+                            Text("Done")
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -546,7 +614,8 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                     db.collection("tickets").document(hexString).set(newTicket)
                         .addOnSuccessListener {
                             scannedCardStatus = getString(R.string.status_success, hexString)
-                            studentName = ""
+                            lastSoldUid = hexString
+                            showSoldTicketDialog = true
                         }.addOnFailureListener { e ->
                             scannedCardStatus = getString(R.string.status_error_saving, e.message)
                         }
