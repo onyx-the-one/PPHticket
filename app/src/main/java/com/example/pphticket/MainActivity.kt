@@ -1,11 +1,13 @@
 package com.example.pphticket
 
+import android.graphics.Bitmap
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -41,34 +45,33 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.MultiFormatWriter
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.size
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 
 
-// 1. Data Class
 data class Ticket(
     val uid: String = "",
     val studentName: String = "",
@@ -79,7 +82,6 @@ data class Ticket(
     val isValidated: Boolean = false
 )
 
-// 2. Main Activity
 class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
     private var nfcAdapter: NfcAdapter? = null
@@ -97,8 +99,15 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
     private var showSoldTicketDialog by mutableStateOf(false)
     private var lastSoldUid by mutableStateOf("")
+    private var lastSoldStudentName by mutableStateOf("")
 
     private val db = FirebaseFirestore.getInstance()
+
+    private val barcodeLauncher = registerForActivityResult(ScanContract()) { result ->
+        if (result.contents != null) {
+            processTicketCheck(result.contents)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,8 +116,6 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
         setContent {
             val navController = rememberNavController()
-
-            // 1. We move the BackStack tracker up here so the Surface can see it!
             val navBackStackEntry by navController.currentBackStackEntryAsState()
             val currentRoute = navBackStackEntry?.destination?.route
 
@@ -120,14 +127,12 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             MaterialTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    // 2. The Surface now actively listens to currentRoute AND checkScreenColor!
                     color = if (isCheckingMode && currentRoute == "scanner") checkScreenColor else MaterialTheme.colorScheme.background
                 ) {
                     Scaffold(
                         containerColor = Color.Transparent,
                         bottomBar = {
                             NavigationBar(containerColor = Color(0xFFE0E0E0)) {
-                                // 3. The bottom bar uses the exact same currentRoute variable
                                 NavigationBarItem(
                                     icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Scanner") },
                                     label = { Text(stringResource(R.string.nav_scanner)) },
@@ -143,16 +148,12 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                             }
                         }
                     ) { innerPadding ->
-
-                        // 3. NavHost applies the exact padding automatically
                         NavHost(
                             navController = navController,
                             startDestination = "scanner",
                             modifier = Modifier.padding(innerPadding).fillMaxSize()
                         ) {
-
                             composable("scanner") {
-                                // No more Surface here! Just a simple Column.
                                 Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                                     LiveDigitalClock()
                                     Button(
@@ -171,7 +172,6 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                                     SoldTicketDialog()
                                 }
                             }
-
                             composable("stats") {
                                 StatisticsScreen()
                             }
@@ -180,23 +180,61 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 }
             }
         }
-
     }
 
 
-    // 3. UI Functions
+    // --- Shared ticket-check logic (NFC + barcode scanner) ---
+    private fun processTicketCheck(ticketId: String) {
+        scannedCardStatus = getString(R.string.status_checking_db, ticketId)
+        activeTicketId = null
+        isCurrentlyInside = false
+
+        db.collection("tickets").document(ticketId).get()
+            .addOnSuccessListener { document ->
+                if (document.exists()) {
+                    val ticket = document.toObject(Ticket::class.java)
+                    if (ticket != null) {
+                        val entriesCount = ticket.entryTimestamps.size
+                        val exitsCount = ticket.exitTimestamps.size
+                        isCurrentlyInside = entriesCount > exitsCount
+
+                        val locationStatus = if (isCurrentlyInside)
+                            getString(R.string.status_currently_inside)
+                        else
+                            getString(R.string.status_currently_outside)
+
+                        scannedCardStatus = getString(
+                            R.string.status_entry_allowed,
+                            ticket.studentName,
+                            ticket.studentClass
+                        ) + "\n$locationStatus\nEntries: $entriesCount | Exits: $exitsCount"
+
+                        checkScreenColor = Color(0xFF4CAF50)
+                        activeTicketId = ticketId
+                    }
+                } else {
+                    scannedCardStatus = getString(R.string.status_entry_denied)
+                    checkScreenColor = Color(0xFFF44336)
+                }
+            }
+            .addOnFailureListener { e ->
+                scannedCardStatus = getString(R.string.status_db_error, e.message)
+                checkScreenColor = Color.Yellow
+            }
+    }
+
+
+    // --- Composable: live clock ---
     @Composable
     fun LiveDigitalClock() {
         var currentTime by remember { mutableStateOf("") }
-
         LaunchedEffect(Unit) {
-            val timeFormatter = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+            val fmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
             while (true) {
-                currentTime = timeFormatter.format(Date())
+                currentTime = fmt.format(Date())
                 delay(1000L)
             }
         }
-
         Surface(
             color = Color(0xFFE0E0E0),
             shape = MaterialTheme.shapes.medium,
@@ -206,14 +244,16 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 text = currentTime,
                 style = MaterialTheme.typography.displayMedium,
                 color = Color.Black,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.padding(8.dp)
             )
         }
     }
 
+
+    // --- Composable: Data Matrix code image ---
     @Composable
-    fun DataMatrixImage(content: String, sizeDp: Int = 300) {
+    fun DataMatrixImage(content: String, sizeDp: Int = 280) {
         val bitmap = remember(content) {
             try {
                 val matrix = MultiFormatWriter().encode(
@@ -222,45 +262,67 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888).apply {
                     for (x in 0 until matrix.width) {
                         for (y in 0 until matrix.height) {
-                            setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                            setPixel(
+                                x, y,
+                                if (matrix[x, y]) android.graphics.Color.BLACK
+                                else android.graphics.Color.WHITE
+                            )
                         }
                     }
                 }
-            } catch (e: Exception) { null }
+            } catch (e: Exception) {
+                null
+            }
         }
-
         bitmap?.let {
             Image(
                 bitmap = it.asImageBitmap(),
                 contentDescription = "Backup ticket code",
                 modifier = Modifier.size(sizeDp.dp)
             )
-        } ?: Text("Error generating code")
+        } ?: Text("Error generating backup code")
     }
 
+
+    // --- Composable: dialog shown after a ticket is successfully sold ---
     @Composable
     fun SoldTicketDialog() {
         if (showSoldTicketDialog && lastSoldUid.isNotEmpty()) {
-            androidx.compose.ui.window.Dialog(
-                onDismissRequest = { showSoldTicketDialog = false }
-            ) {
+            Dialog(onDismissRequest = { showSoldTicketDialog = false }) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.background,
-                    modifier = Modifier.padding(16.dp)
+                    modifier = Modifier.padding(8.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+                        modifier = Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("Ticket Sold!", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            text = "Listok predany!",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = lastSoldStudentName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.Gray
+                        )
                         Spacer(modifier = Modifier.height(16.dp))
                         DataMatrixImage(lastSoldUid, sizeDp = 280)
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Have the student screenshot this code")
+                        Text(
+                            text = "Nechajte studenta odfotit tento kod ako zalohu.",
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                         Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = { showSoldTicketDialog = false }) {
-                            Text("Done")
+                        Button(
+                            onClick = { showSoldTicketDialog = false },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Hotovo")
                         }
                     }
                 }
@@ -268,35 +330,32 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
         }
     }
 
+
+    // --- Composable: Sales Mode ---
     @Composable
     fun SalesModeScreen(classOptions: Array<String>) {
         val context = LocalContext.current
         val sharedPrefs = context.getSharedPreferences("TicketingPrefs", MODE_PRIVATE)
-
-        // Load the saved username when the screen opens (defaults to empty if none exists)
         var sellerUsername by remember {
             mutableStateOf(sharedPrefs.getString("saved_username", "") ?: "")
         }
 
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            Text(text = stringResource(id = R.string.sales_mode_title), style = MaterialTheme.typography.headlineMedium)
-
+            Text(
+                text = stringResource(id = R.string.sales_mode_title),
+                style = MaterialTheme.typography.headlineMedium
+            )
             Spacer(modifier = Modifier.height(16.dp))
-
-            // --- NEW: Seller Username Input ---
             OutlinedTextField(
                 value = sellerUsername,
                 onValueChange = { newValue ->
                     sellerUsername = newValue
-                    // Instantly save it to the phone's local storage so it persists forever
                     sharedPrefs.edit().putString("saved_username", newValue).apply()
                 },
                 label = { Text(stringResource(id = R.string.seller_username_label)) },
                 modifier = Modifier.fillMaxWidth()
             )
-
             Spacer(modifier = Modifier.height(16.dp))
-
             OutlinedTextField(
                 value = studentName,
                 onValueChange = { studentName = it },
@@ -325,25 +384,30 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 }
             }
             Spacer(modifier = Modifier.height(32.dp))
-            Text(text = stringResource(id = R.string.status_prefix) + scannedCardStatus, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = stringResource(id = R.string.status_prefix) + scannedCardStatus,
+                style = MaterialTheme.typography.titleMedium
+            )
             Text(text = stringResource(id = R.string.instructions_text))
         }
     }
 
 
+    // --- Composable: Checking Mode ---
     @Composable
     fun CheckingModeScreen() {
         Column(modifier = Modifier.fillMaxSize()) {
-
-            // 1. SCROLLABLE MIDDLE SECTION
             Column(
-                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .weight(1f) // This forces the text to take all space EXCEPT the buttons
+                    .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()) // Only the text scrolls!
+                    .verticalScroll(rememberScrollState())
             ) {
-                Text(text = stringResource(id = R.string.checking_mode_title), style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    text = stringResource(id = R.string.checking_mode_title),
+                    style = MaterialTheme.typography.headlineMedium
+                )
                 Spacer(modifier = Modifier.height(32.dp))
 
                 if (activeTicketId != null && isCurrentlyInside) {
@@ -356,7 +420,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                             color = Color.Black,
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.padding(16.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -368,23 +432,36 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 )
             }
 
-            // 2. PINNED BOTTOM BUTTONS (Outside the scroll area)
+            Button(
+                onClick = {
+                    val options = ScanOptions().apply {
+                        setDesiredBarcodeFormats(ScanOptions.DATA_MATRIX)
+                        setPrompt("Naskenujte zalozny kod listka")
+                        setBeepEnabled(true)
+                        setBarcodeImageEnabled(false)
+                    }
+                    barcodeLauncher.launch(options)
+                },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF37474F))
+            ) {
+                Text("Zalozny kod (Data Matrix)")
+            }
+
             if (activeTicketId != null) {
-                Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Button(
                         onClick = { logTimestamp(activeTicketId!!, "entryTimestamps") },
                         modifier = Modifier.weight(1f),
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF1B5E20))
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B5E20))
                     ) {
                         Text(stringResource(id = R.string.button_mark_entry))
                     }
-
                     Spacer(modifier = Modifier.width(16.dp))
-
                     Button(
                         onClick = { logTimestamp(activeTicketId!!, "exitTimestamps") },
                         modifier = Modifier.weight(1f),
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C))
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB71C1C))
                     ) {
                         Text(stringResource(id = R.string.button_mark_exit))
                     }
@@ -399,9 +476,9 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     }
 
 
+    // --- Composable: Statistics ---
     @Composable
     fun StatisticsScreen() {
-        // --- 1. Load the active username from SharedPreferences here too ---
         val context = LocalContext.current
         val sharedPrefs = context.getSharedPreferences("TicketingPrefs", MODE_PRIVATE)
         val activeUsername = sharedPrefs.getString("saved_username", "UnknownSeller") ?: "UnknownSeller"
@@ -417,49 +494,30 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                     Log.w("STATS", "Listen failed.", error)
                     return@addSnapshotListener
                 }
-
                 if (snapshot != null) {
                     var tempTotal = 0
                     var tempInside = 0
                     var tempMySales = 0
-
                     for (document in snapshot.documents) {
                         val ticket = document.toObject(Ticket::class.java)
                         if (ticket != null) {
                             tempTotal++
-
-                            // --- 2. Compare against the dynamically loaded username! ---
-                            if (ticket.sellerUsername == activeUsername) {
-                                tempMySales++
-                            }
-
-                            val entries = ticket.entryTimestamps.size
-                            val exits = ticket.exitTimestamps.size
-                            if (entries > exits) {
-                                tempInside++
-                            }
+                            if (ticket.sellerUsername == activeUsername) tempMySales++
+                            if (ticket.entryTimestamps.size > ticket.exitTimestamps.size) tempInside++
                         }
                     }
-
                     totalSold = tempTotal
                     currentlyInside = tempInside
                     mySales = tempMySales
                     isLoading = false
                 }
             }
-
-            onDispose {
-                listener.remove()
-            }
+            onDispose { listener.remove() }
         }
 
-        // ... Keep the rest of your StatisticsScreen UI exactly the same ...
-
-
-        // --- UI LAYOUT ---
         Column(
             modifier = Modifier.fillMaxSize().padding(16.dp),
-            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = stringResource(id = R.string.stats_title),
@@ -467,74 +525,58 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(32.dp))
-
             if (isLoading) {
-                Text("Načítavam dáta (Loading...)", style = MaterialTheme.typography.titleMedium)
+                Text("Nacitavam data...", style = MaterialTheme.typography.titleMedium)
             } else {
-                // Calculate how many people we are still waiting for
                 val expected = totalSold - currentlyInside
-
-                // 1. Total Sold Card
-                StatCard(
-                    title = "Celkovo predaných lístkov",
-                    value = totalSold.toString(),
-                    color = Color(0xFF2196F3) // Blue
-                )
-
-                // 2. Currently Inside Card
-                StatCard(
-                    title = "Prítomní hostia dnu",
-                    value = currentlyInside.toString(),
-                    color = Color(0xFF4CAF50) // Green
-                )
-
-                // 3. Yet to Arrive Card
-                StatCard(
-                    title = "Ešte sa očakáva",
-                    value = expected.toString(),
-                    color = Color(0xFFFF9800) // Orange
-                )
-
+                StatCard("Celkovo predanych listkov", totalSold.toString(), Color(0xFF2196F3))
+                StatCard("Pritomni hostia dnu", currentlyInside.toString(), Color(0xFF4CAF50))
+                StatCard("Este sa ocakava", expected.toString(), Color(0xFFFF9800))
                 Spacer(modifier = Modifier.height(32.dp))
-
-                // Gamification Leaderboard snippet
                 Text(
-                    text = "Moje predané lístky: $mySales",
+                    text = "Moje predane listky: $mySales",
                     style = MaterialTheme.typography.headlineSmall,
-                    color = Color(0xFFFFC107), // Gold
+                    color = Color(0xFFFFC107),
                     fontWeight = FontWeight.Bold
                 )
             }
         }
     }
 
-    // A reusable UI widget to make the stats look like nice, colorful cards
     @Composable
     fun StatCard(title: String, value: String, color: Color) {
         Surface(
-            color = color.copy(alpha = 0.2f), // Light translucent background
+            color = color.copy(alpha = 0.2f),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
         ) {
             Row(
                 modifier = Modifier.padding(24.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(text = title, style = MaterialTheme.typography.titleMedium)
-                Text(text = value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = color)
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = color
+                )
             }
         }
     }
 
 
-    // 4. Logic Functions
+    // --- Logic: log entry/exit timestamp ---
     private fun logTimestamp(ticketId: String, arrayField: String) {
         val currentTime = System.currentTimeMillis()
         db.collection("tickets").document(ticketId)
             .update(arrayField, FieldValue.arrayUnion(currentTime))
             .addOnSuccessListener {
-                scannedCardStatus = getString(R.string.status_action_saved, if (arrayField == "entryTimestamps") "ENTRY" else "EXIT")
+                scannedCardStatus = getString(
+                    R.string.status_action_saved,
+                    if (arrayField == "entryTimestamps") "ENTRY" else "EXIT"
+                )
                 activeTicketId = null
                 checkScreenColor = Color.White
             }
@@ -543,6 +585,8 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
             }
     }
 
+
+    // --- NFC lifecycle ---
     override fun onResume() {
         super.onResume()
         val flags = NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
@@ -557,56 +601,22 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
     override fun onTagDiscovered(tag: Tag?) {
         tag?.let {
-            val idBytes = it.id
-            val hexString = idBytes.joinToString("") { byte -> "%02X".format(byte) }
+            val hexString = it.id.joinToString("") { byte -> "%02X".format(byte) }
 
             if (isCheckingMode) {
-                scannedCardStatus = getString(R.string.status_checking_db, hexString)
-                activeTicketId = null
-                isCurrentlyInside = false
-
-                db.collection("tickets").document(hexString).get()
-                    .addOnSuccessListener { document ->
-                        if (document.exists()) {
-                            val ticket = document.toObject(Ticket::class.java)
-                            if (ticket != null) {
-                                val entriesCount = ticket.entryTimestamps.size
-                                val exitsCount = ticket.exitTimestamps.size
-                                isCurrentlyInside = entriesCount > exitsCount
-
-                                val locationStatus = if (isCurrentlyInside) getString(R.string.status_currently_inside)
-                                else getString(R.string.status_currently_outside)
-
-                                scannedCardStatus = getString(R.string.status_entry_allowed, ticket.studentName, ticket.studentClass) +
-                                        "\n$locationStatus\nEntries: $entriesCount | Exits: $exitsCount"
-
-                                checkScreenColor = Color(0xFF4CAF50)
-                                activeTicketId = hexString
-                            }
-                        } else {
-                            scannedCardStatus = getString(R.string.status_entry_denied)
-                            checkScreenColor = Color(0xFFF44336)
-                        }
-                    }
-                    .addOnFailureListener { e ->
-                        scannedCardStatus = getString(R.string.status_db_error, e.message)
-                        checkScreenColor = Color.Yellow
-                    }
+                processTicketCheck(hexString)
             } else {
                 if (studentName.isNotBlank()) {
                     scannedCardStatus = getString(R.string.status_saving, hexString)
 
-                    // Grab the saved username at the exact moment of the scan
-                    val sharedPrefs = this@MainActivity.getSharedPreferences("TicketingPrefs",
-                        MODE_PRIVATE
-                    )
+                    val sharedPrefs = this@MainActivity.getSharedPreferences("TicketingPrefs", MODE_PRIVATE)
                     val activeSeller = sharedPrefs.getString("saved_username", "UnknownSeller") ?: "UnknownSeller"
 
                     val newTicket = Ticket(
                         uid = hexString,
                         studentName = studentName,
                         studentClass = selectedClass,
-                        sellerUsername = activeSeller, // Uses the dynamic seller now!
+                        sellerUsername = activeSeller,
                         entryTimestamps = emptyList(),
                         exitTimestamps = emptyList(),
                         isValidated = false
@@ -615,8 +625,10 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                         .addOnSuccessListener {
                             scannedCardStatus = getString(R.string.status_success, hexString)
                             lastSoldUid = hexString
+                            lastSoldStudentName = studentName
                             showSoldTicketDialog = true
-                        }.addOnFailureListener { e ->
+                        }
+                        .addOnFailureListener { e ->
                             scannedCardStatus = getString(R.string.status_error_saving, e.message)
                         }
                 } else {
