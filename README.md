@@ -1,3 +1,4 @@
+[![CodeFactor](https://www.codefactor.io/repository/github/onyx-the-one/pphticket/badge)](https://www.codefactor.io/repository/github/onyx-the-one/pphticket)
 # PPH Ticketing System (Ples pod hviezdami)
 
 An Android application built with Kotlin and Jetpack Compose for managing school ball tickets using Mifare NFC cards and real-time cloud synchronization.
